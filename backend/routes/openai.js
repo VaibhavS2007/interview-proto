@@ -11,7 +11,21 @@ const CHAT_MODEL = 'llama-3.3-70b-versatile';
 
 // ─── POST /api/chat ────────────────────────────────────────────────────────────
 router.post('/chat', async (req, res) => {
-  const { role, company, conversationHistory } = req.body;
+  const { role, company, conversationHistory, weakAreas, interviewMode } = req.body;
+
+  const modeInstruction = interviewMode === 'behavioral'
+    ? '\n\nMODE: Behavioral only. Ask ONLY behavioral/situational questions (STAR method, past experience, soft skills). Do NOT ask technical or coding questions.'
+    : interviewMode === 'technical'
+    ? '\n\nMODE: Technical only. Ask ONLY technical questions (system design, algorithms, domain knowledge, coding concepts). Do NOT ask behavioral/personal questions.'
+    : ''; // mixed = default balanced behavior
+
+  const adaptiveInstruction = weakAreas?.length
+    ? `\n\nADAPTIVE TARGETING — This candidate's weak areas based on past sessions: [${weakAreas.join(', ')}].
+- If "technical_depth" is weak → ask for specifics, metrics, implementation details, trade-offs
+- If "communication_clarity" is weak → ask them to explain to a non-technical stakeholder
+- If "relevance" is weak → probe whether their answer actually addresses the question asked
+Bias your next question to challenge and improve these areas.`
+    : '';
 
   const systemPrompt = `You are an expert technical interviewer. The candidate is applying for: ${role} at ${company}.
 
@@ -36,7 +50,7 @@ Always respond ONLY with valid JSON in this exact format (no extra text):
   "rationale": "Why this question"
 }
 
-Keep questions conversational. Do not repeat questions. Max 8 questions per session.`;
+Keep questions conversational. Do not repeat questions. Max 8 questions per session.${modeInstruction}${adaptiveInstruction}`;
 
   try {
     const messages = [

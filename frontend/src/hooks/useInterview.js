@@ -2,7 +2,7 @@ import { useState, useCallback, useRef } from 'react';
 
 const generateId = () => Math.random().toString(36).substring(2, 9);
 
-export function useInterview(role, company) {
+export function useInterview(role, company, weakAreas = [], interviewMode = 'mixed') {
   const [conversationHistory, setConversationHistory] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [currentQuestion, setCurrentQuestion] = useState(null);
@@ -34,12 +34,11 @@ export function useInterview(role, company) {
   };
 
   const fetchNextQuestion = async (history) => {
-    // Only pass role/content fields to API (strip our UI-only fields)
     const cleanHistory = history.map(({ role, content }) => ({ role, content }));
     const response = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ role, company, conversationHistory: cleanHistory }),
+      body: JSON.stringify({ role, company, conversationHistory: cleanHistory, weakAreas, interviewMode }),
     });
     if (!response.ok) throw new Error('Failed to fetch AI response');
     return await response.json();
@@ -141,13 +140,14 @@ export function useInterview(role, company) {
       currentQuestionRef.current = chatData.question;
       setCurrentQuestion(chatData.question);
       setCategory(chatData.category);
+      setQuestionCount(prev => prev + 1);
 
     } catch (error) {
       console.error('Error in retryAnswer:', error);
     } finally {
       setIsLoading(false);
     }
-  }, [role, company]);
+  }, [role, company, interviewMode]);
 
   return {
     conversationHistory,

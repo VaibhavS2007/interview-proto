@@ -2,17 +2,17 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useInterview } from '../hooks/useInterview';
 import { VoiceUI } from '../components/VoiceUI';
+import { getSessions, computeStats, addSession, generateId } from '../utils/storage';
 
-// ── Typewriter ────────────────────────────────────────────────────────────────
+// ── Typewriter ─────────────────────────────────────────────────────────────
 const Typewriter = ({ text, onTick }) => {
   const [displayed, setDisplayed] = useState('');
-  const onTickRef = useRef(onTick);
-  useEffect(() => { onTickRef.current = onTick; });
+  const tickRef = useRef(onTick);
+  useEffect(() => { tickRef.current = onTick; });
   useEffect(() => {
-    let i = 0;
-    setDisplayed('');
+    let i = 0; setDisplayed('');
     const iv = setInterval(() => {
-      if (i < text.length) { setDisplayed(p => p + text.charAt(i)); onTickRef.current?.(); i++; }
+      if (i < text.length) { setDisplayed(p => p + text.charAt(i)); tickRef.current?.(); i++; }
       else clearInterval(iv);
     }, 18);
     return () => clearInterval(iv);
@@ -20,81 +20,88 @@ const Typewriter = ({ text, onTick }) => {
   return <span>{displayed}</span>;
 };
 
-// ── AI Avatar ─────────────────────────────────────────────────────────────────
-const AIAvatar = () => (
-  <div className="w-8 h-8 rounded-lg bg-indigo-500/20 border border-indigo-500/30 flex items-center justify-center flex-shrink-0 mt-1">
-    <svg className="w-4 h-4 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-      <rect x="7" y="8" width="10" height="8" rx="2" stroke="currentColor" strokeWidth="1.5" fill="none"/>
-      <circle cx="10" cy="12" r="1" fill="currentColor"/>
-      <circle cx="14" cy="12" r="1" fill="currentColor"/>
-      <path d="M12 8V6" strokeLinecap="round"/>
-      <circle cx="12" cy="5" r="1" fill="currentColor"/>
-      <path d="M7 13H5M19 13h-2" strokeLinecap="round"/>
-    </svg>
-  </div>
-);
+// ── Mini Bar ───────────────────────────────────────────────────────────────
+function MiniBar({ label, val, color }) {
+  return (
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+        <span className="lbl" style={{ fontSize: 9 }}>{label}</span>
+        <span style={{ fontSize: 11, color: 'var(--text-mid)', fontFamily: 'Rajdhani', fontWeight: 600 }}>
+          {val?.toFixed ? val.toFixed(1) : val}
+        </span>
+      </div>
+      <div className="mbar-track">
+        <div className="mbar-fill" style={{ width: `${((val || 0) / 10) * 100}%`, background: color }} />
+      </div>
+    </div>
+  );
+}
 
-// ── Feedback Card ─────────────────────────────────────────────────────────────
-const FeedbackCard = ({ feedback, onRetry }) => {
+// ── Feedback Card ──────────────────────────────────────────────────────────
+function FeedbackCard({ feedback, onRetry }) {
   const [open, setOpen] = useState(true);
   if (!feedback) return null;
-  const scoreColor = feedback.score >= 8 ? '#4ade80' : feedback.score >= 5 ? '#fb923c' : '#f87171';
-  const bars = [
-    { label: 'Clarity', val: feedback.communication_clarity, color: 'bg-white/60' },
-    { label: 'Depth',   val: feedback.technical_depth,       color: 'bg-amber-400' },
-    { label: 'Relevance', val: feedback.relevance,           color: 'bg-white/60' },
-  ];
+  const s = feedback.score;
+  const scoreColor = s >= 8 ? '#00ff99' : s >= 5 ? '#ffa726' : '#ff3366';
   return (
-    <div className="bg-[#13151e] rounded-xl border-l-2 border-amber-500/50 overflow-hidden">
-      <button onClick={() => setOpen(o => !o)}
-        className="w-full flex items-center justify-between px-4 py-3 hover:bg-white/[0.03] transition-colors">
-        <span className="text-amber-400 text-xs font-semibold flex items-center gap-1.5">
-          <span>✦</span> Analysis Complete
+    <div className="feedback-card msg-in" style={{ marginTop: 8, maxWidth: '74%', alignSelf: 'flex-end', width: '100%' }}>
+      <button
+        onClick={() => setOpen(o => !o)}
+        style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 16px', background: 'none', border: 'none', cursor: 'pointer' }}
+      >
+        <span style={{ color: '#ffa726', fontSize: 11, fontFamily: 'Rajdhani', fontWeight: 700, letterSpacing: '0.08em', display: 'flex', alignItems: 'center', gap: 6 }}>
+          ✦ AI ANALYSIS
         </span>
-        <span className="bg-black/30 px-2.5 py-0.5 rounded-md text-sm font-bold" style={{ color: scoreColor }}>
-          {feedback.score} <span className="text-white/25 font-normal text-xs">/ 10</span>
+        <span style={{ fontFamily: 'Rajdhani', fontWeight: 700, fontSize: 13, color: scoreColor, background: 'rgba(0,0,0,0.3)', padding: '2px 10px', borderRadius: 6 }}>
+          {s} <span style={{ color: 'rgba(255,255,255,0.25)', fontWeight: 400, fontSize: 11 }}>/10</span>
         </span>
       </button>
       {open && (
-        <div className="px-4 pb-4 space-y-3 border-t border-white/[0.04]">
-          <div className="grid grid-cols-3 gap-3 pt-3">
-            {bars.map(({ label, val, color }) => (
-              <div key={label}>
-                <div className="flex justify-between mb-1">
-                  <span className="text-[10px] text-white/35 uppercase tracking-wide">{label}</span>
-                  <span className="text-[11px] text-white/60 font-medium">{val?.toFixed ? val.toFixed(1) : val}</span>
-                </div>
-                <div className="h-1 bg-white/[0.06] rounded-full overflow-hidden">
-                  <div className={`h-full ${color} rounded-full`} style={{ width: `${((val || 0) / 10) * 100}%`, transition: 'width 1s ease' }} />
-                </div>
-              </div>
-            ))}
+        <div style={{ padding: '0 16px 14px', borderTop: '1px solid rgba(255,255,255,0.04)' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 10, marginTop: 12, marginBottom: 10 }}>
+            <MiniBar label="Clarity"   val={feedback.communication_clarity} color="var(--cyan)" />
+            <MiniBar label="Depth"     val={feedback.technical_depth}       color="var(--amber)" />
+            <MiniBar label="Relevance" val={feedback.relevance}             color="rgba(255,255,255,0.5)" />
           </div>
-          <p className="text-white/50 text-xs leading-relaxed">{feedback.what_was_good}</p>
-          <p className="text-white/40 text-xs leading-relaxed">{feedback.what_to_improve}</p>
+          {feedback.what_was_good && (
+            <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.50)', lineHeight: 1.65, marginBottom: 4 }}>
+              {feedback.what_was_good}
+            </p>
+          )}
+          {feedback.what_to_improve && (
+            <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.32)', lineHeight: 1.65, marginBottom: 6 }}>
+              {feedback.what_to_improve}
+            </p>
+          )}
           {onRetry && (
-            <button onClick={onRetry} className="text-[11px] text-indigo-400 hover:text-indigo-300 transition-colors">
-              Try again with a better answer →
+            <button onClick={onRetry} style={{ fontSize: 11, color: 'var(--cyan)', background: 'none', border: 'none', cursor: 'pointer', padding: 0, fontFamily: 'Rajdhani', fontWeight: 600, letterSpacing: '0.04em' }}>
+              ↻ Try again with a better answer
             </button>
           )}
         </div>
       )}
     </div>
   );
-};
+}
 
-// ── Main Component ────────────────────────────────────────────────────────────
+// ── Main ───────────────────────────────────────────────────────────────────
 export default function Interview() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { role, company } = location.state || {};
+  const { role, company, interviewMode = 'mixed' } = location.state || {};
 
   const [mode, setMode] = useState('text');
   const [input, setInput] = useState('');
+  const [retryMode, setRetryMode] = useState(null);
+  const [connectionError, setConnectionError] = useState(null);
+  const [retryInput, setRetryInput] = useState('');
   const chatEndRef = useRef(null);
   const hasStarted = useRef(false);
+  const sessionSaved = useRef(false);
 
-  const { conversationHistory, isLoading, sendAnswer, retryAnswer, category, questionCount } = useInterview(role, company);
+  const weakAreas = useRef(computeStats(getSessions())?.weakAreas || []).current;
+  const { conversationHistory, isLoading, sendAnswer, retryAnswer, category, questionCount } =
+    useInterview(role, company, weakAreas, interviewMode);
 
   const scrollToBottom = useCallback(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -106,160 +113,318 @@ export default function Interview() {
     if (!role || !company) { navigate('/'); return; }
     if (!hasStarted.current) {
       hasStarted.current = true;
-      sendAnswer(null).catch(err => { console.error(err); hasStarted.current = false; });
+      setConnectionError(null);
+      sendAnswer(null).catch(e => {
+        console.error(e);
+        hasStarted.current = false;
+        setConnectionError(e?.message || 'Could not connect to the interview server. Please make sure the backend is running on port 5001.');
+      });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [role, company]);
 
   useEffect(() => {
-    if (questionCount >= 8) {
-      setTimeout(() => navigate('/report', { state: { messages: conversationHistory, role, company } }), 3000);
+    if (questionCount >= 8 && !sessionSaved.current) {
+      sessionSaved.current = true;
+      const pairs = [];
+      for (let i = 1; i < conversationHistory.length; i++) {
+        const msg = conversationHistory[i];
+        if (msg.role === 'user' && msg.feedback) {
+          const prev = conversationHistory[i - 1];
+          if (prev?.role === 'assistant') {
+            pairs.push({
+              question: prev.content, category: prev.category || 'general',
+              answer: msg.content, score: msg.feedback.score,
+              communication_clarity: msg.feedback.communication_clarity,
+              technical_depth: msg.feedback.technical_depth,
+              relevance: msg.feedback.relevance,
+              what_was_good: msg.feedback.what_was_good,
+              what_to_improve: msg.feedback.what_to_improve,
+            });
+          }
+        }
+      }
+      const scores = pairs.map(p => p.score).filter(Boolean);
+      const avg = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : 0;
+      addSession({ id: generateId(), role, company, mode: 'text', date: new Date().toISOString(), overallScore: +avg.toFixed(1), answers: pairs });
+      setTimeout(() => navigate('/report', { state: { messages: conversationHistory, role, company } }), 5000);
     }
   }, [questionCount, conversationHistory, role, company, navigate]);
 
   const handleSubmit = async (e) => {
     e?.preventDefault();
     if (!input.trim() || isLoading) return;
-    const val = input;
-    setInput('');
-    try { await sendAnswer(val); }
-    catch { setInput(val); }
+    const val = input; setInput('');
+    try { await sendAnswer(val); } catch { setInput(val); }
+  };
+
+  const handleRetrySubmit = async (e) => {
+    e?.preventDefault();
+    if (!retryInput.trim() || isLoading) return;
+    const { messageId } = retryMode;
+    const val = retryInput; setRetryMode(null); setRetryInput('');
+    try { await retryAnswer(messageId, val); } catch (err) { console.error(err); }
   };
 
   const lastAIId = [...conversationHistory].reverse().find(m => m.role === 'assistant')?.id;
 
-  return (
-    <div className="flex flex-col h-screen bg-[#0D0F14] text-white font-sans">
+  // Stage calculation
+  const STAGES = interviewMode === 'technical'
+    ? ['Intro', 'Concepts', 'Coding', 'System', 'Review', 'Done']
+    : interviewMode === 'behavioral'
+    ? ['Intro', 'Rapport', 'Situation', 'Behavior', 'Reflect', 'Done']
+    : ['Intro', 'Warmup', 'Coding', 'Analysis', 'Review', 'Done'];
 
-      {/* ── Header ── */}
-      <header className="flex-shrink-0 flex items-center justify-between px-6 h-14 border-b border-white/[0.06]">
-        <div className="flex items-center gap-3">
-          <h1 className="text-white font-semibold text-sm">{role} <span className="text-white/30">@</span> {company}</h1>
-          {mode === 'text' && (
-            <>
-              <span className="text-white/15">|</span>
-              <span className="text-white/35 text-xs">Question {Math.min(questionCount, 8)} of 8</span>
-              {category && (
-                <span className="bg-indigo-500/15 text-indigo-400 text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider border border-indigo-500/20">
-                  {category}
-                </span>
-              )}
-            </>
-          )}
+  const stageIdx = Math.min(Math.floor((questionCount / 8) * 5), questionCount >= 8 ? 5 : 4);
+  const progressPct = Math.round((questionCount / 8) * 100);
+
+  return (
+    <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--bg)', position: 'relative', overflow: 'hidden' }}>
+      {/* Aurora */}
+      <div className="aurora-1" style={{ opacity: 0.55 }} />
+      <div className="aurora-2" style={{ opacity: 0.45 }} />
+      <div className="aurora-3" style={{ opacity: 0.35 }} />
+
+      {/* Nav */}
+      <nav className="sci-nav" style={{ position: 'relative', zIndex: 10 }}>
+        <div className="nav-logo">
+          <div className="nav-logo-icon">
+            <svg width="14" height="14" fill="none" stroke="var(--cyan)" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"/>
+            </svg>
+          </div>
+          <span>MOCK <span style={{ color: 'var(--cyan)' }}>AI</span></span>
         </div>
 
-        {/* Tab switcher */}
-        <div className="flex bg-white/[0.05] rounded-full p-1 gap-0.5">
+        {/* center: mode tabs */}
+        <div style={{ display: 'flex', background: 'rgba(255,255,255,0.04)', borderRadius: 999, padding: '3px', gap: 2 }}>
           {[
-            { id: 'text', icon: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />, label: 'Text' },
-            { id: 'voice', icon: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />, label: 'Voice' },
+            { id: 'text',  label: 'TEXT',  icon: 'M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z' },
+            { id: 'voice', label: 'VOICE', icon: 'M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z' },
           ].map(t => (
-            <button key={t.id} onClick={() => setMode(t.id)}
-              className={`flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-medium transition-all duration-200
-                ${mode === t.id ? 'bg-indigo-600/80 text-white shadow-lg shadow-indigo-900/50' : 'text-white/40 hover:text-white/60'}`}>
-              <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">{t.icon}</svg>
+            <button
+              key={t.id} onClick={() => setMode(t.id)}
+              style={{
+                display: 'flex', alignItems: 'center', gap: 6,
+                padding: '6px 16px', borderRadius: 999, border: 'none',
+                background: mode === t.id ? 'rgba(0,212,255,0.65)' : 'transparent',
+                color: mode === t.id ? '#fff' : 'var(--text-mid)',
+                fontFamily: 'Rajdhani', fontWeight: 700, fontSize: 11,
+                letterSpacing: '0.10em', cursor: 'pointer', transition: 'all 0.2s',
+                boxShadow: mode === t.id ? '0 0 14px rgba(0,212,255,0.40)' : 'none',
+              }}
+            >
+              <svg width="11" height="11" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d={t.icon} />
+              </svg>
               {t.label}
             </button>
           ))}
         </div>
 
-        <button onClick={() => navigate('/')}
-          className="flex items-center gap-2 px-4 py-1.5 rounded-lg border border-red-500/30 text-red-400 text-xs font-medium hover:bg-red-500/10 transition-colors">
-          <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
-          End Interview
+        <button className="btn-end" onClick={() => navigate('/')}>
+          <span className="pulse-red" style={{ display: 'inline-block', width: 6, height: 6, borderRadius: '50%', background: 'var(--red)', marginRight: 6 }} />
+          END SESSION
         </button>
-      </header>
+      </nav>
 
-      {/* ── Content ── */}
-      {mode === 'voice' ? (
-        <div className="flex-1 overflow-y-auto">
-          <VoiceUI role={role} company={company} />
+      {/* Content */}
+      <div style={{ flex: 1, overflow: 'hidden', position: 'relative', zIndex: 1, display: 'flex', flexDirection: 'column', padding: '12px 20px 0' }}>
+
+        {/* Progress Card */}
+        <div className="sci-card" style={{ padding: '14px 20px', marginBottom: 10, flexShrink: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div className="chat-av chat-av-ai" style={{ fontSize: 10, fontFamily: 'Rajdhani', fontWeight: 700 }}>KAI</div>
+              <div>
+                <div style={{ fontFamily: 'Rajdhani', fontWeight: 700, fontSize: 15, color: 'var(--text-hi)' }}>AI Interviewer</div>
+                <div style={{ fontSize: 10, color: 'var(--text-lo)', fontFamily: 'Rajdhani', letterSpacing: '0.05em' }}>
+                  {role} @ {company}
+                  {category && <span style={{ color: 'var(--cyan)', marginLeft: 8, textTransform: 'uppercase' }}>· {category}</span>}
+                </div>
+              </div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+              <span style={{ fontFamily: 'Rajdhani', fontSize: 13, color: 'var(--text-mid)' }}>
+                Progress: <span style={{ color: 'var(--cyan)', fontWeight: 700 }}>{progressPct}%</span>
+              </span>
+              <span style={{ fontFamily: 'Rajdhani', fontSize: 12, color: 'var(--text-lo)' }}>
+                Q {Math.min(questionCount, 8)} / 8
+              </span>
+            </div>
+          </div>
+
+          {/* Horizontal stages */}
+          <div className="hprog" style={{ padding: '2px 16px' }}>
+            <div className="hprog-line" />
+            <div className="hprog-fill" style={{ width: `${Math.min((stageIdx / (STAGES.length - 1)) * 100, 100)}%` }} />
+            {STAGES.map((st, i) => {
+              const cls = i < stageIdx ? 'done' : i === stageIdx ? 'active' : '';
+              return (
+                <div key={st} className={`hprog-item ${cls}`}>
+                  <div className={`hnode ${cls}`} />
+                  <span className="hnode-lbl">{st}</span>
+                </div>
+              );
+            })}
+          </div>
         </div>
-      ) : (
-        <>
-          {/* Chat area */}
-          <main className="flex-1 overflow-y-auto px-4 py-6">
-            <div className="max-w-3xl mx-auto space-y-5">
-              {conversationHistory.map((msg) => {
-                const isLastAI = msg.id === lastAIId;
 
-                if (msg.role === 'assistant') return (
-                  <div key={msg.id} className="flex items-start gap-3">
-                    <AIAvatar />
-                    <div className="flex flex-col gap-2 max-w-[78%]">
+        {/* Voice or Text */}
+        {mode === 'voice' ? (
+          <div style={{ flex: 1, overflowY: 'auto' }}>
+            <VoiceUI role={role} company={company} />
+          </div>
+        ) : (
+          <>
+            {/* Chat area */}
+            <div style={{ flex: 1, overflowY: 'auto', padding: '4px 0' }}>
+              <div style={{ maxWidth: 760, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 16, padding: '6px 4px' }}>
+
+                {/* Connection error state */}
+                {connectionError && conversationHistory.length === 0 && !isLoading && (
+                  <div style={{ display:'flex',flexDirection:'column',alignItems:'center',gap:14,padding:'40px 20px',textAlign:'center' }}>
+                    <div style={{ width:56,height:56,borderRadius:'50%',background:'rgba(255,40,80,0.08)',border:'1px solid rgba(255,40,80,0.22)',display:'flex',alignItems:'center',justifyContent:'center' }}>
+                      <svg width="24" height="24" fill="none" stroke="#ff5577" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                      </svg>
+                    </div>
+                    <div>
+                      <p style={{ fontFamily:'Rajdhani',fontWeight:700,fontSize:15,color:'#ff5577',letterSpacing:'0.06em',marginBottom:6 }}>CONNECTION FAILED</p>
+                      <p style={{ fontSize:13,color:'rgba(255,255,255,0.40)',lineHeight:1.65,maxWidth:340 }}>{connectionError}</p>
+                    </div>
+                    <button className="btn-cyan" style={{ fontSize:12,padding:'8px 24px',borderRadius:8 }} onClick={() => { hasStarted.current=false; setConnectionError(null); sendAnswer(null).catch(e=>setConnectionError(e?.message||'Connection failed')); }}>
+                      ↻ RETRY
+                    </button>
+                  </div>
+                )}
+
+                {/* Initialising state */}
+                {!connectionError && conversationHistory.length === 0 && isLoading && (
+                  <div style={{ display:'flex',flexDirection:'column',alignItems:'center',gap:14,padding:'60px 20px',textAlign:'center' }}>
+                    <div style={{ display:'flex',gap:7 }}>
+                      {[0,0.2,0.4].map((d,i) => <div key={i} className="dot-bounce" style={{ width:10,height:10,borderRadius:'50%',background:'rgba(0,212,255,0.60)',animationDelay:`${d}s` }}/>)}
+                    </div>
+                    <p style={{ fontFamily:'Rajdhani',fontWeight:600,fontSize:12,color:'var(--text-lo)',letterSpacing:'0.12em' }}>KAI IS PREPARING YOUR SESSION...</p>
+                  </div>
+                )}
+
+                {conversationHistory.map((msg) => {
+                  const isLastAI = msg.id === lastAIId;
+
+                  if (msg.role === 'assistant') return (
+                    <div key={msg.id} className="msg-in">
                       {msg.category && (
-                        <div className="flex items-center gap-2">
-                          <span className="text-[10px] text-white/30 font-bold uppercase tracking-widest">Question {msg.questionNumber}</span>
-                          <span className="text-[10px] text-indigo-400/70 uppercase tracking-wide font-medium">{msg.category}</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, paddingLeft: 46 }}>
+                          <span className="lbl" style={{ fontSize: 9 }}>Q{msg.questionNumber}</span>
+                          <span style={{ fontFamily: 'Rajdhani', fontSize: 10, fontWeight: 700, letterSpacing: '0.10em', textTransform: 'uppercase', color: 'rgba(0,212,255,0.55)' }}>{msg.category}</span>
                         </div>
                       )}
-                      <div className="bg-[#1A1D26] rounded-2xl rounded-tl-sm px-4 py-3">
-                        <p className="text-white/90 text-sm leading-relaxed">
-                          {isLastAI && isLoading === false
-                            ? <Typewriter text={msg.content} onTick={scrollToBottom} />
-                            : msg.content}
-                        </p>
+                      <div className="chat-ai-row">
+                        <div className="chat-av chat-av-ai" style={{ fontSize: 9, fontFamily: 'Rajdhani', fontWeight: 700 }}>KAI</div>
+                        <div>
+                          <div className="chat-name-ai">KAI</div>
+                          <div className="bubble-ai">
+                            {isLastAI && !isLoading
+                              ? <Typewriter text={msg.content} onTick={scrollToBottom} />
+                              : msg.content}
+                          </div>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                );
+                  );
 
-                if (msg.role === 'user') return (
-                  <div key={msg.id} className="flex flex-col items-end gap-2">
-                    <div className="bg-indigo-600 rounded-2xl rounded-tr-sm px-4 py-3 max-w-[78%]">
-                      <p className="text-white text-sm leading-relaxed">{msg.content}</p>
+                  if (msg.role === 'user') return (
+                    <div key={msg.id} className="msg-in" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8 }}>
+                      <div className="chat-user-row">
+                        <div className="chat-av chat-av-user" style={{ fontSize: 9, fontFamily: 'Rajdhani', fontWeight: 700 }}>YOU</div>
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
+                          <div className="chat-name-user">You</div>
+                          <div className="bubble-user">{msg.content}</div>
+                        </div>
+                      </div>
+                      {msg.feedback && (
+                        <div style={{ width: '100%', maxWidth: '74%', display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
+                          <FeedbackCard
+                            feedback={msg.feedback}
+                            onRetry={() => { setRetryMode({ messageId: msg.id }); setRetryInput(''); }}
+                          />
+                        </div>
+                      )}
+                      {retryMode?.messageId === msg.id && (
+                        <form onSubmit={handleRetrySubmit} style={{ width: '100%', maxWidth: '74%', display: 'flex', gap: 8 }}>
+                          <div className="sci-card" style={{ flex: 1, padding: '8px 12px', border: '1px solid rgba(0,212,255,0.25)' }}>
+                            <textarea
+                              autoFocus value={retryInput}
+                              onChange={e => setRetryInput(e.target.value)}
+                              onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleRetrySubmit(); } }}
+                              placeholder="Type your improved answer..."
+                              rows={2}
+                              style={{ width: '100%', background: 'transparent', border: 'none', outline: 'none', color: 'var(--text-hi)', fontSize: 13, resize: 'none', fontFamily: 'Exo 2' }}
+                            />
+                          </div>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                            <button type="submit" disabled={!retryInput.trim() || isLoading} className="btn-cyan" style={{ padding: '7px 14px', fontSize: 11, borderRadius: 8 }}>Submit</button>
+                            <button type="button" onClick={() => setRetryMode(null)} className="btn-ghost" style={{ padding: '6px 14px', fontSize: 11, borderRadius: 8 }}>Cancel</button>
+                          </div>
+                        </form>
+                      )}
                     </div>
-                    {msg.feedback && <div className="w-full max-w-[78%]"><FeedbackCard feedback={msg.feedback} onRetry={retryAnswer} /></div>}
-                  </div>
-                );
+                  );
+                  return null;
+                })}
 
-                return null;
-              })}
-
-              {/* Loading indicator */}
-              {isLoading && (
-                <div className="flex items-start gap-3">
-                  <AIAvatar />
-                  <div className="bg-[#1A1D26] rounded-2xl rounded-tl-sm px-4 py-3">
-                    <div className="flex items-center gap-1.5">
+                {/* Loading dots */}
+                {isLoading && (
+                  <div className="msg-in chat-ai-row">
+                    <div className="chat-av chat-av-ai" style={{ fontSize: 9, fontFamily: 'Rajdhani', fontWeight: 700 }}>KAI</div>
+                    <div className="bubble-ai" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                       {[0, 0.2, 0.4].map((d, i) => (
-                        <div key={i} className="w-1.5 h-1.5 bg-indigo-400/60 rounded-full animate-bounce" style={{ animationDelay: `${d}s` }} />
+                        <div key={i} className="dot-bounce" style={{
+                          width: 7, height: 7, borderRadius: '50%',
+                          background: 'rgba(0,212,255,0.60)', animationDelay: `${d}s`,
+                        }} />
                       ))}
                     </div>
                   </div>
-                </div>
-              )}
+                )}
 
-              <div ref={chatEndRef} />
+                <div ref={chatEndRef} />
+              </div>
             </div>
-          </main>
 
-          {/* ── Input bar ── */}
-          <footer className="flex-shrink-0 border-t border-white/[0.06] bg-[#0D0F14] px-4 py-3">
-            <form onSubmit={handleSubmit} className="max-w-3xl mx-auto flex items-end gap-3">
-              <div className="flex-1 bg-[#1A1D26] rounded-xl px-4 py-3 flex items-end gap-3 border border-white/[0.06] focus-within:border-indigo-500/30 transition-colors">
-                <textarea
+            {/* Input bar */}
+            <div className="sci-card" style={{ margin: '10px 0 12px', padding: '12px 16px', flexShrink: 0 }}>
+              <form onSubmit={handleSubmit} style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                <input
                   value={input}
                   onChange={e => setInput(e.target.value)}
                   onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSubmit(); } }}
-                  placeholder={`Type your response to Question ${Math.min(questionCount, 8)}...`}
-                  rows={1}
+                  placeholder="Type your response here..."
                   disabled={isLoading}
-                  className="flex-1 bg-transparent text-white text-sm placeholder-white/20 resize-none outline-none leading-relaxed max-h-32"
-                  style={{ minHeight: '22px' }}
+                  style={{
+                    flex: 1, background: 'rgba(2,7,24,0.9)', border: '1px solid rgba(0,212,255,0.14)',
+                    borderRadius: 10, padding: '10px 16px', color: 'var(--text-hi)',
+                    fontFamily: 'Exo 2', fontSize: 13, outline: 'none',
+                    transition: 'border-color 0.2s',
+                  }}
+                  onFocus={e => { e.target.style.borderColor = 'var(--cyan)'; e.target.style.boxShadow = '0 0 16px rgba(0,212,255,0.10)'; }}
+                  onBlur={e => { e.target.style.borderColor = 'rgba(0,212,255,0.14)'; e.target.style.boxShadow = 'none'; }}
                 />
-                <span className="text-white/20 text-xs flex-shrink-0 pb-0.5">{input.length} / 2500</span>
-              </div>
-              <button type="submit" disabled={!input.trim() || isLoading}
-                className="w-10 h-10 bg-indigo-600 hover:bg-indigo-500 disabled:bg-white/10 disabled:cursor-not-allowed rounded-xl flex items-center justify-center transition-colors flex-shrink-0">
-                <svg className="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 12h14m-7-7l7 7-7 7" />
-                </svg>
-              </button>
-            </form>
-          </footer>
-        </>
-      )}
+                <span style={{ fontSize: 11, color: 'var(--text-lo)', fontFamily: 'Rajdhani', flexShrink: 0 }}>
+                  {input.length}/2500
+                </span>
+                <button type="submit" disabled={!input.trim() || isLoading} className="btn-cyan" style={{ padding: '10px 16px', borderRadius: 10, flexShrink: 0 }}>
+                  <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/>
+                  </svg>
+                </button>
+              </form>
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
 }

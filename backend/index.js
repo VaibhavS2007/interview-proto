@@ -1,4 +1,5 @@
-require('dotenv').config();
+const path = require('path');
+require('dotenv').config({ path: path.join(__dirname, '.env') });
 const express = require('express');
 const cors = require('cors');
 
@@ -14,7 +15,7 @@ const PORT = process.env.PORT || 3001;
 app.use(cors());
 app.use(express.json());
 
-// Routes
+// Routes — must come BEFORE static serving
 app.use('/api', openaiRoutes);
 app.use('/api', ttsRoutes);
 app.use('/api/gemini', geminiRoutes);
@@ -22,6 +23,18 @@ app.use('/api/gemini', geminiRoutes);
 // Health check
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', message: 'Backend is running' });
+});
+
+// Serve static assets from frontend build (after API routes)
+app.use(express.static(path.join(__dirname, '../frontend/dist')));
+
+// Wildcard fallback: serve React index.html for any unmatched GET (client-side routing)
+app.use((req, res, next) => {
+  if (req.method === 'GET') {
+    res.sendFile(path.join(__dirname, '../frontend/dist/index.html'));
+  } else {
+    res.status(404).json({ error: 'Not Found' });
+  }
 });
 
 const server = app.listen(PORT, () => {
